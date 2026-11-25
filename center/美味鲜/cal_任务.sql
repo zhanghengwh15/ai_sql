@@ -14,8 +14,8 @@ CREATE TABLE `mwx_production_statistics` (
   `detail` json NULL COMMENT '美味鲜-产线明细JSON',
   `factory_code` varchar(64) NULL COMMENT '工厂编码',
   `factory_name` varchar(64) NULL,
-  `cal_status` tinyint NULL DEFAULT 1 COMMENT '计算状态：1-待处理，2-有效整点样本，3-未入选',
-  `time_output` decimal(18, 3) NULL DEFAULT 0.00 COMMENT '小时产量；没有上一小时的有效样本时为 NULL',
+  `cal_status` tinyint NULL DEFAULT 1 COMMENT '计算状态：1-待处理，2-有效整点样本，3-未入选或不计产量',
+  `time_output` decimal(18, 3) NULL DEFAULT 0.00 COMMENT '小时产量；午夜归零，其他整点缺基准时为 NULL',
   `hour_24num` datetime NULL DEFAULT NULL COMMENT '样本归属的整点（含日期）',
   PRIMARY KEY (`id`),
   KEY `idx_cal_status_rec_status_create_time` (`cal_status`, `rec_status`, `create_time`),
@@ -54,7 +54,10 @@ WHERE NOT EXISTS (
     WHERE finalized.`factory_code` <=> candidate.`factory_code`
       AND finalized.`workline_code` = candidate.`workline_code`
       AND finalized.`hour_24num` = candidate.`hour_24num`
-      AND finalized.`cal_status` = 2
+      AND (
+          finalized.`cal_status` = 2
+          OR (finalized.`cal_status` = 3 AND TIME(finalized.`hour_24num`) = '00:00:00')
+      )
       AND finalized.`rec_status` = 1
 )
 GROUP BY candidate.`factory_code`, candidate.`workline_code`, candidate.`hour_24num`;
@@ -65,18 +68,14 @@ CREATE TEMPORARY TABLE `mwx_production_statistics_winner_tmp` (
 ) ENGINE=InnoDB AS
 SELECT winner.`id`, winner.`factory_code`, winner.`workline_code`,
        winner.`hour_24num`, current_sample.`total_output`, (
-           SELECT history.`total_output`
+           SELECT CASE WHEN TIME(history.`hour_24num`) = '00:00:00' THEN 0.000 ELSE history.`total_output` END
            FROM `mwx_production_statistics` AS history
            WHERE history.`factory_code` <=> winner.`factory_code`
              AND history.`workline_code` = winner.`workline_code`
              AND history.`hour_24num` = winner.`hour_24num` - INTERVAL 1 HOUR
              AND (
                  history.`cal_status` = 2
-                 OR (
-                     history.`cal_status` = 3
-                     AND history.`total_output` = 0
-                     AND history.`hour_24num` = CAST(DATE(history.`hour_24num`) AS DATETIME)
-                 )
+                 OR (history.`cal_status` = 3 AND TIME(history.`hour_24num`) = '00:00:00')
              )
              AND history.`rec_status` = 1
            ORDER BY history.`id`
@@ -98,13 +97,14 @@ INNER JOIN `mwx_production_statistics` AS current_sample ON current_sample.`id` 
 CREATE TEMPORARY TABLE `mwx_production_statistics_baseline_tmp` (
     KEY `idx_factory_line_next_hour` (`factory_code`, `workline_code`, `next_hour`)
 ) ENGINE=InnoDB AS
-SELECT `factory_code`, `workline_code`, `total_output`,
+SELECT `factory_code`, `workline_code`,
+       CASE WHEN TIME(`hour_24num`) = '00:00:00' THEN 0.000 ELSE `total_output` END AS `total_output`,
        `hour_24num` + INTERVAL 1 HOUR AS `next_hour`
 FROM `mwx_production_statistics_winner_tmp`
 WHERE `total_output` > 0
-   OR `hour_24num` = CAST(DATE(`hour_24num`) AS DATETIME);
+   OR TIME(`hour_24num`) = '00:00:00';
 
--- 有产量的入选样本置为 2，零产量样本保留整点但置为 3；本批未入选置为 3。
+-- 入选的午夜样本保留整点、产量写 0、状态置为 3；其他整点沿用原有规则。
 UPDATE `mwx_production_statistics` AS src
 INNER JOIN `mwx_production_statistics_scope_tmp` AS candidate ON candidate.`id` = src.`id`
 LEFT JOIN `mwx_production_statistics_winner_tmp` AS winner ON winner.`id` = src.`id`
@@ -112,9 +112,10 @@ LEFT JOIN `mwx_production_statistics_baseline_tmp` AS baseline
     ON baseline.`factory_code` <=> winner.`factory_code`
    AND baseline.`workline_code` = winner.`workline_code`
    AND baseline.`next_hour` = winner.`hour_24num`
-SET src.`cal_status` = IF(winner.`id` IS NULL OR winner.`total_output` = 0, 3, 2),
+SET src.`cal_status` = IF(winner.`id` IS NULL OR winner.`total_output` = 0 OR TIME(winner.`hour_24num`) = '00:00:00', 3, 2),
     src.`hour_24num` = winner.`hour_24num`,
     src.`time_output` = CASE
+        WHEN TIME(winner.`hour_24num`) = '00:00:00' THEN 0.000
         WHEN winner.`total_output` = 0 THEN NULL
         ELSE winner.`total_output` - COALESCE(baseline.`total_output`, winner.`historical_output`)
     END,
