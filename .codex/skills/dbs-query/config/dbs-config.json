@@ -7,6 +7,30 @@
     }
   },
   "targets": {
+    "meiweixian-prod-cloud": {
+      "aliases": [
+        "美味鲜云"
+      ],
+      "database": "poit-data-center-cloud",
+      "db_type": "mysql",
+      "description": "美味鲜生产数据中心云数据库",
+      "instance_id": 75,
+      "instance_name": "美味鲜生产MySQL",
+      "schema": "",
+      "site": "poit"
+    },
+    "meiweixian-prod-data-center-data": {
+      "aliases": [
+        "美味鲜数据中心"
+      ],
+      "database": "poit-data-center-data",
+      "db_type": "mysql",
+      "description": "美味鲜生产数据中心数据库",
+      "instance_id": 75,
+      "instance_name": "美味鲜生产MySQL",
+      "schema": "",
+      "site": "poit"
+    },
     "meiweixian-prod-material": {
       "aliases": [
         "美味鲜生产物料"

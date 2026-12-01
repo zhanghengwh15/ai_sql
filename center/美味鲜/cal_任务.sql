@@ -121,7 +121,7 @@ WHERE src.`cal_status` = 1
 
 -- 按企业及追溯产线编码补全博依特工厂单元名称。
 UPDATE `mwx_production_statistics` AS statistics
-INNER JOIN `mwx_production_statistics_update_tmp` AS result
+INNER JOIN `mwx_production_statistics_scope_tmp` AS result
     ON result.`id` = statistics.`id`
 INNER JOIN `mwx_factory_line` AS factory_line
     ON factory_line.`eid` = statistics.`eid`
