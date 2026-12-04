@@ -7,13 +7,13 @@
 1. **概述** - 项目背景和设计目标
 2. **业务分析** - 业务实体和关系分析
 3. **数据库设计** - 表结构设计
-4. **关系图** - ER图（使用Mermaid格式）
-5. **索引设计** - 索引说明
-6. **设计说明** - 设计思路和注意事项
+4. **设计说明** - 设计思路和注意事项
 
 ## 表结构输出格式
 
 ### 标准格式
+
+**注意**: 后端业务表使用 `org_id` 和 `NOT NULL DEFAULT` 规范；中台对接表不强制 `org_id`，必须包含 `eid VARCHAR(64)`，且除明确必填字段外，外部数据字段默认允许 `NULL`。
 
 ```markdown
 ### 表名 (table_name)
@@ -24,16 +24,19 @@
 
 | 字段名 | 类型 | 约束 | 默认值 | 说明 |
 |--------|------|------|--------|------|
-| id | BIGINT UNSIGNED | PRIMARY KEY, NOT NULL, AUTO_INCREMENT | - | 主键ID |
-| user_id | BIGINT UNSIGNED | NOT NULL | - | 用户ID |
-| status | TINYINT | NOT NULL | 1 | 状态：1-正常，2-禁用 |
-| created_at | TIMESTAMP | NOT NULL | CURRENT_TIMESTAMP | 创建时间 |
-| updated_at | TIMESTAMP | NOT NULL | CURRENT_TIMESTAMP | 更新时间 |
+| id | BIGINT(20) UNSIGNED | PRIMARY KEY, NOT NULL, AUTO_INCREMENT | - | 主键ID |
+| user_id | BIGINT(20) UNSIGNED | NOT NULL | 0 | 用户ID |
+| status | TINYINT(4) | NOT NULL | 1 | 状态：1-正常，2-禁用 |
+| create_time | DATETIME | NOT NULL | CURRENT_TIMESTAMP | 创建时间 |
+| modify_time | DATETIME | NOT NULL | CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP | 修改时间 |
+| rec_status | TINYINT(4) | NOT NULL | 1 | 记录状态：1-有效，0-删除 |
+| org_id | BIGINT(20) UNSIGNED | NOT NULL | 0 | 机构ID |
+| create_by | BIGINT(20) UNSIGNED | NOT NULL | 0 | 创建人ID |
+| modify_by | BIGINT(20) UNSIGNED | NOT NULL | 0 | 修改人ID |
 
 **索引**:
 - PRIMARY KEY (id)
-- INDEX idx_user_id (user_id)
-- INDEX idx_status (status)
+- 初始化建表不创建其他索引
 
 **关联关系**:
 - 关联 users 表（user_id -> users.id），一对多关系
@@ -42,15 +45,33 @@
 ### SQL建表语句格式
 
 ```sql
-CREATE TABLE table_name (
-    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY COMMENT '主键ID',
-    user_id BIGINT UNSIGNED NOT NULL COMMENT '用户ID',
-    status TINYINT NOT NULL DEFAULT 1 COMMENT '状态：1-正常，2-禁用',
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
-    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-    INDEX idx_user_id (user_id),
-    INDEX idx_status (status)
+CREATE TABLE `yt_table_name` (
+    `id` BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+    `user_id` BIGINT(20) UNSIGNED NOT NULL DEFAULT 0 COMMENT '用户ID',
+    `status` TINYINT(4) NOT NULL DEFAULT 1 COMMENT '状态：1-正常，2-禁用',
+    `create_time` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    `modify_time` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '修改时间',
+    `rec_status` TINYINT(4) NOT NULL DEFAULT 1 COMMENT '记录状态：1-有效，0-删除',
+    `org_id` BIGINT(20) UNSIGNED NOT NULL DEFAULT 0 COMMENT '机构ID',
+    `create_by` BIGINT(20) UNSIGNED NOT NULL DEFAULT 0 COMMENT '创建人ID',
+    `modify_by` BIGINT(20) UNSIGNED NOT NULL DEFAULT 0 COMMENT '修改人ID',
+    PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='表说明';
+```
+
+### 中台对接表SQL示例
+
+```sql
+CREATE TABLE `yt_mid_table_name` (
+    `id` BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+    `eid` VARCHAR(64) NOT NULL DEFAULT '' COMMENT '企业ID',
+    `external_code` VARCHAR(64) DEFAULT NULL COMMENT '外部编码',
+    `external_name` VARCHAR(255) DEFAULT NULL COMMENT '外部名称',
+    `create_time` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    `modify_time` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '修改时间',
+    `rec_status` TINYINT(4) NOT NULL DEFAULT 1 COMMENT '记录状态：1-有效，0-删除',
+    PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='中台对接表说明';
 ```
 
 ## ER图格式（Mermaid）
@@ -63,19 +84,25 @@ erDiagram
     ORDERS ||--|{ ORDER_ITEMS : "contains"
     PRODUCTS ||--o{ ORDER_ITEMS : "included_in"
     
-    USERS {
-        bigint id PK
+    YT_USER_INFO {
+        bigint(20) unsigned id PK
         varchar username
         varchar email
-        timestamp created_at
+        datetime create_time
+        datetime modify_time
+        tinyint(4) rec_status
+        bigint(20) unsigned org_id
     }
     
-    ORDERS {
-        bigint id PK
-        bigint user_id FK
-        decimal total_amount
-        tinyint status
-        timestamp created_at
+    YT_ORDER_INFO {
+        bigint(20) unsigned id PK
+        bigint(20) unsigned user_id FK
+        decimal(10,2) total_amount
+        tinyint(4) status
+        datetime create_time
+        datetime modify_time
+        tinyint(4) rec_status
+        bigint(20) unsigned org_id
     }
     
     ORDER_ITEMS {
@@ -107,7 +134,9 @@ erDiagram
 - PK表示主键，FK表示外键（虽然不设置外键约束，但要标注）
 - 关系线要清晰标注关系类型
 
-## 索引设计说明格式
+## 后续索引优化说明格式
+
+初始化数据库设计文档不得包含本节。表上线后，只有在已有真实查询、慢查询日志或 `EXPLAIN` 结果时，才单独输出索引优化说明和变更SQL。
 
 ```markdown
 ## 索引设计说明
@@ -152,25 +181,24 @@ erDiagram
 
 1. **用户表设计**
    - 使用自增ID作为主键，保证插入性能
-   - 邮箱和用户名设置唯一索引，确保唯一性
-   - 使用软删除（deleted_at），保留历史数据
+   - 初始化阶段由应用层校验邮箱和用户名唯一性，后续按实际需求评估唯一索引
+   - 使用软删除（rec_status），保留历史数据
 
 2. **订单表设计**
-   - 订单号使用唯一索引，支持快速查询
+   - 初始化阶段由应用层校验订单号唯一性，后续按实际需求评估唯一索引
    - 金额使用DECIMAL类型，确保精度
    - 状态字段使用TINYINT，节省存储空间
 
 3. **关联关系设计**
    - 不设置数据库外键约束，由应用层维护数据完整性
-   - 所有关联字段都创建索引，提高查询性能
+   - 初始化阶段不为关联字段创建索引
    - 使用中间表处理多对多关系
 
 ### 性能考虑
 
 1. **索引策略**
-   - 为所有外键字段创建索引
-   - 为频繁查询的字段创建索引
-   - 使用复合索引优化常见查询模式
+   - 初始化建表只创建主键索引
+   - 表上线后根据真实查询和执行计划单独添加索引
 
 2. **字段类型优化**
    - 选择最小合适的类型
@@ -245,11 +273,7 @@ erDiagram
 
 [ER图...]
 
-## 5. 索引设计
-
-[索引说明...]
-
-## 6. 设计说明
+## 5. 设计说明
 
 [设计思路和注意事项...]
 ```
@@ -259,7 +283,7 @@ erDiagram
 - [ ] 是否包含所有表的完整结构？
 - [ ] 字段类型、约束、默认值是否完整？
 - [ ] 是否包含ER关系图？
-- [ ] 索引设计是否说明清楚？
+- [ ] 初始化建表是否只创建主键索引，且未附带候选索引SQL？
 - [ ] 设计思路是否阐述清楚？
 - [ ] SQL建表语句是否可以直接执行？
 - [ ] 文档格式是否规范统一？

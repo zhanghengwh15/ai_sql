@@ -14,13 +14,12 @@
 - 【强制】表名、字段名必须使用小写字母或数字，禁止数字开头，禁止两个下划线中间只出现数字
   - 正例：getter_admin，task_config，level3_name
   - 反例：GetterAdmin，taskConfig，level_3_name
-- 【强制】库名、表名、字段名、索引名等数据库对象命名禁止使用 MySQL 关键词或保留字，即使使用反引号包裹也不允许
 
 ### 2.2 字段规范
 - 【强制】后端业务表字段（含时间戳字段）默认不能为 NULL，且都需要有默认值（NOT NULL DEFAULT XXX）
 - 【推荐】中台表字段除主键、必要业务唯一标识、状态/审计字段、明确参与必填校验或处理流程控制的字段外，一般默认允许 NULL；不确定上游是否稳定返回时优先使用 NULL 表达“缺失/未提供”，避免用 0、空字符串或哨兵时间伪造业务值
-- 【强制】字段名不能与 MySQL 中的关键字重名
-- 【强制】所有表必须包含以下字段：
+- 【强制】字段名不能与MySQL中的关键字重名
+- 【强制】后端业务表必须包含以下字段：
   - id：自增主键，bigint(20) 无符号类型
   - create_time：创建时间
   - modify_time：修改时间
@@ -28,6 +27,8 @@
   - org_id：机构id（后端业务表必需）
   - create_by：创建人（后端业务表必需）
   - modify_by：修改人（后端业务表必需）
+- 【强制】中台对接表不要求org_id，但必须包含eid字段，类型为varchar(64)
+- 【强制】中台对接表承接外部系统数据，除id、明确必填字段、审计/状态等内部控制字段外，其他外部数据字段默认允许NULL，避免对接数据缺失或形态不确定导致入库失败
 
 ### 2.3 时间字段规范
 - 【强制】时间字段必须使用datetime类型
@@ -145,11 +146,6 @@ CREATE TABLE `yt_user_info` (
   `modify_by` bigint(20) unsigned NOT NULL DEFAULT 0 COMMENT '修改人ID',
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='燕塘业务用户信息表';
-
--- 后续根据业务查询需求添加索引，例如：
--- ALTER TABLE `yt_user_info` ADD KEY `idx_org_id` (`org_id`);
--- ALTER TABLE `yt_user_info` ADD KEY `idx_org_status` (`org_id`, `status`);
--- ALTER TABLE `yt_user_info` ADD UNIQUE KEY `uk_org_name` (`org_id`, `name`);
 ```
 
 ### 4.2 索引命名示例
@@ -381,13 +377,14 @@ AND TABLE_NAME = 'your_table';
 - 合理使用索引，避免过多索引影响写入性能
 - 定期分析慢查询日志，优化性能瓶颈
 - 监控索引碎片率，及时维护索引
-- 多租户环境下，确保所有查询都包含org_id条件，避免跨租户数据泄露
+- 后端多租户环境下，确保所有查询都包含org_id条件，避免跨租户数据泄露；中台对接表按eid识别企业数据，不强制org_id
 
 ### 8.2 多租户安全考虑
-- 【强制】所有业务查询必须包含org_id条件，确保数据隔离
-- 【强制】索引设计必须考虑多租户隔离，org_id作为第一列
-- 【强制】唯一性约束必须包含org_id，确保跨租户数据独立性
-- 【强制】定期检查是否有遗漏org_id条件的查询语句
+- 【强制】后端多租户业务查询必须包含org_id条件，确保数据隔离
+- 【强制】后端多租户索引设计必须考虑租户隔离，org_id作为第一列
+- 【强制】后端多租户唯一性约束必须包含org_id，确保跨租户数据独立性
+- 【强制】中台对接表不要求org_id，必须使用eid（varchar(64)）承接企业标识
+- 【强制】定期检查后端多租户查询是否有遗漏org_id条件；中台对接查询是否有遗漏eid条件
 
 ### 8.3 数据安全
 - 生产环境禁止直接执行DDL语句
@@ -402,4 +399,4 @@ AND TABLE_NAME = 'your_table';
 - 建表语句必须指定字符集和排序规则
 - 应用程序连接数据库时必须指定正确的字符集
 - 避免使用MySQL关键字作为字段名，如必须使用则用反引号包围
-- 多租户环境下，所有SQL查询必须包含org_id条件
+- 后端多租户环境下，所有SQL查询必须包含org_id条件；中台对接表查询按业务需要使用eid条件

@@ -161,17 +161,19 @@ id BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY COMMENT '主键ID'
 - **后端业务表字段**: 必须添加 `NOT NULL` 和 `DEFAULT` 值
 - **中台表字段**: 除主键、必要业务唯一标识、状态/审计字段、明确参与必填校验或处理流程控制的字段外，一般默认允许 `NULL`
 - **上游不确定字段**: 优先使用 `NULL` 表达“缺失/未提供”，避免用 0、空字符串或哨兵时间伪造业务值
+- **禁止**: 后端业务表不允许字段为 `NULL`（除非特殊业务需求）
 
 ### UNIQUE约束
 
-**原则**: 确保字段值唯一
+**原则**: UNIQUE约束会隐式创建唯一索引，因此初始化建表时禁止使用。初始化阶段由应用层校验业务唯一性；表上线后再根据实际需求通过独立变更添加。
 
 ```sql
-email VARCHAR(100) NOT NULL DEFAULT '' UNIQUE COMMENT '邮箱'
+ALTER TABLE `yt_user_info`
+ADD UNIQUE KEY `uk_org_email` (`org_id`, `email`);
 ```
 
-**注意**: 
-- 唯一约束会自动创建唯一索引
+**注意**:
+- 以上语法仅用于后续索引变更，不得写入初始化 `CREATE TABLE`
 - 多租户环境下，唯一性约束必须包含org_id，确保跨租户数据独立性
 - 唯一索引命名：`uk_前缀 + 枚举所有列（全小写）`
 
@@ -226,7 +228,7 @@ status TINYINT(4) NOT NULL DEFAULT 1 COMMENT '状态：1-正常，2-禁用，3-�
 
 ## 标准字段规范
 
-### 【强制】所有表必须包含以下字段
+### 【强制】后端业务表必须包含以下字段
 
 - **id**: 自增主键，`BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT`
 - **create_time**: 创建时间，`DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP`
@@ -235,6 +237,12 @@ status TINYINT(4) NOT NULL DEFAULT 1 COMMENT '状态：1-正常，2-禁用，3-�
 - **org_id**: 机构id（后端业务表必需），`BIGINT(20) UNSIGNED NOT NULL DEFAULT 0`
 - **create_by**: 创建人（后端业务表必需），`BIGINT(20) UNSIGNED NOT NULL DEFAULT 0`
 - **modify_by**: 修改人（后端业务表必需），`BIGINT(20) UNSIGNED NOT NULL DEFAULT 0`
+
+### 【强制】中台对接表字段要求
+
+- **org_id**: 中台对接表不要求该字段，除非业务明确需要与后端租户体系直接绑定
+- **eid**: 企业ID（中台对接表必需），`VARCHAR(64) NOT NULL DEFAULT ''`
+- **外部数据字段**: 除明确必填字段外，默认允许 `NULL`，不强制设置 `NOT NULL DEFAULT`
 
 ## 表设计示例
 
@@ -257,11 +265,6 @@ CREATE TABLE `yt_user_info` (
   `modify_by` BIGINT(20) UNSIGNED NOT NULL DEFAULT 0 COMMENT '修改人ID',
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='燕塘业务用户信息表';
-
--- 后续根据业务查询需求添加索引，例如：
--- ALTER TABLE `yt_user_info` ADD KEY `idx_org_id` (`org_id`);
--- ALTER TABLE `yt_user_info` ADD KEY `idx_org_status` (`org_id`, `status`);
--- ALTER TABLE `yt_user_info` ADD UNIQUE KEY `uk_org_email` (`org_id`, `email`);
 ```
 
 ### 订单表（多租户）
@@ -284,16 +287,12 @@ CREATE TABLE `yt_order_info` (
   `modify_by` BIGINT(20) UNSIGNED NOT NULL DEFAULT 0 COMMENT '修改人ID',
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='燕塘业务订单信息表';
-
--- 后续根据业务查询需求添加索引，例如：
--- ALTER TABLE `yt_order_info` ADD KEY `idx_org_user_id` (`org_id`, `user_id`);
--- ALTER TABLE `yt_order_info` ADD KEY `idx_org_status` (`org_id`, `status`);
--- ALTER TABLE `yt_order_info` ADD UNIQUE KEY `uk_order_no` (`order_no`);
 ```
 
 ### 索引设计说明
 
 - 【强制】建表时只创建主键索引，不创建其他索引，避免提前设计导致的索引冗余
+- 【强制】初始化设计文档和建表脚本不输出候选索引、UNIQUE约束或`ALTER TABLE ... ADD KEY`语句
 - 【强制】多租户环境下，所有业务查询索引必须包含org_id字段作为第一列
 - 【强制】索引设计基于实际业务查询场景，通过慢查询日志和EXPLAIN分析确定
 - 索引命名规范：
@@ -319,8 +318,9 @@ CREATE TABLE `yt_order_info` (
 
 ### 字段规范
 - [ ] 后端业务表字段是否都设置了NOT NULL和DEFAULT值？
-- [ ] 中台表字段是否除必须非空字段外默认允许NULL？
-- [ ] 是否包含了标准字段：id, create_time, modify_time, rec_status, org_id, create_by, modify_by？
+- [ ] 中台对接表非必填字段是否允许NULL，避免外部对接数据缺失导致入库失败？
+- [ ] 后端业务表是否包含标准字段：id, create_time, modify_time, rec_status, org_id, create_by, modify_by？
+- [ ] 中台对接表是否包含eid（VARCHAR(64)），且未强制要求org_id？
 - [ ] 时间字段是否使用DATETIME类型？
 - [ ] create_time默认值是否为CURRENT_TIMESTAMP（不自动更新）？
 - [ ] modify_time默认值是否为CURRENT_TIMESTAMP（自动更新）？

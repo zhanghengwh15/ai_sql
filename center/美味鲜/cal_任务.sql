@@ -109,16 +109,6 @@ LEFT JOIN `mwx_production_statistics_baseline_tmp` AS baseline
    AND baseline.`next_hour` = winner.`hour_24num`;
 
 
-UPDATE `mwx_production_statistics` AS src
-INNER JOIN `mwx_production_statistics_update_tmp` AS result ON result.`id` = src.`id`
-SET src.`cal_status` = result.`new_cal_status`,
-    src.`hour_24num` = result.`new_hour_24num`,
-    src.`time_output` = result.`new_time_output`,
-    src.`modify_time` = NOW(),
-    src.`modify_by` = 0
-WHERE src.`cal_status` = 1
-  AND src.`rec_status` = 1;
-
 -- 按企业及追溯产线编码补全博依特工厂单元名称。
 UPDATE `mwx_production_statistics` AS statistics
 INNER JOIN `mwx_production_statistics_scope_tmp` AS result
@@ -133,6 +123,17 @@ WHERE statistics.`rec_status` = 1
   AND factory_line.`rec_status` = 1
   AND factory_line.`line_name` IS NOT NULL
   AND NOT (statistics.`out_factory_name` <=> factory_line.`line_name`);
+
+-- 最后回写小时结算结果与 cal_status 状态，避免中间步骤未完成前提前改写状态。
+UPDATE `mwx_production_statistics` AS src
+INNER JOIN `mwx_production_statistics_update_tmp` AS result ON result.`id` = src.`id`
+SET src.`cal_status` = result.`new_cal_status`,
+    src.`hour_24num` = result.`new_hour_24num`,
+    src.`time_output` = result.`new_time_output`,
+    src.`modify_time` = NOW(),
+    src.`modify_by` = 0
+WHERE src.`cal_status` = 1
+  AND src.`rec_status` = 1;
 
 
 DROP TEMPORARY TABLE IF EXISTS `mwx_production_statistics_scope_tmp`;
